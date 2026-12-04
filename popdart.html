@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Popdart 小小神射手挑戰 | Popdart Junior Quiz</title>
+    <!-- 引入 Tailwind CSS 以快速構建響應式與色彩鮮明的介面 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC (繁體中文) 與 Fredoka (可愛圓潤英文字體) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- 引入 Tone.js 產生遊戲音效 (免外部音檔) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        /* 自訂字體與基礎動畫設定 */
+        body {
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #f472b6 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            user-select: none; /* 防止小學生在觸控時誤選文字 */
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 彈跳動畫 */
+        @keyframes bounce-slow {
+            0%, 100% { transform: translateY(-4%); }
+            50% { transform: translateY(4%); }
+        }
+        .animate-bounce-slow {
+            animation: bounce-slow 2.5s infinite ease-in-out;
+        }
+
+        /* Pop 彈出動畫 */
+        @keyframes pop-in {
+            0% { transform: scale(0.85); opacity: 0; }
+            70% { transform: scale(1.03); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: pop-in 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* 答錯搖晃動畫 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .animate-shake {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        /* 遊戲按鈕立體按壓效果 */
+        .btn-3d {
+            transition: all 0.12s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.2);
+        }
+        .btn-3d:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        /* 選項卡片專屬立體陰影 */
+        .option-card {
+            transition: all 0.15s ease;
+            box-shadow: 0 5px 0 #cbd5e1;
+        }
+        .option-card:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #cbd5e1;
+        }
+        .option-correct {
+            background-color: #22c55e !important;
+            border-color: #15803d !important;
+            color: white !important;
+            box-shadow: 0 5px 0 #15803d !important;
+        }
+        .option-wrong {
+            background-color: #ef4444 !important;
+            border-color: #b91c1c !important;
+            color: white !important;
+            box-shadow: 0 5px 0 #b91c1c !important;
+        }
+
+        /* 背景漂浮裝飾泡泡 */
+        .bg-bubble {
+            position: fixed;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.15);
+            pointer-events: none;
+            z-index: 0;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center p-3 sm:p-6">
+
+    <!-- 背景裝飾泡泡 -->
+    <div class="bg-bubble w-32 h-32 top-10 left-6"></div>
+    <div class="bg-bubble w-48 h-48 bottom-12 right-8"></div>
+    <div class="bg-bubble w-24 h-24 top-1/2 left-1/4"></div>
+
+    <!-- 遊戲主容器 -->
+    <main id="app-container" class="relative z-10 w-full max-w-xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-white overflow-hidden">
+        
+        <!-- 頂部狀態列 (遊戲進行中顯示) -->
+        <header id="game-header" class="hidden bg-amber-400 px-4 py-3 border-b-4 border-amber-500 flex items-center justify-between">
+            <!-- 題號進度 -->
+            <div class="flex items-center space-x-2 bg-white px-3 py-1 rounded-full shadow-sm">
+                <span class="text-amber-600 font-black text-sm sm:text-base">第 <span id="q-current">1</span> / 10 題</span>
+                <span class="text-xs text-slate-400 font-bold">Q<span id="q-current-en">1</span></span>
+            </div>
+
+            <!-- 進度條 -->
+            <div class="hidden sm:block flex-1 mx-4 bg-amber-200 h-3 rounded-full overflow-hidden border border-amber-500">
+                <div id="progress-bar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 10%;"></div>
+            </div>
+
+            <!-- 得分與音效開關 -->
+            <div class="flex items-center space-x-2">
+                <div class="bg-indigo-600 text-white px-3 py-1 rounded-full font-bold text-sm sm:text-base shadow-sm flex items-center space-x-1">
+                    <span>⭐</span>
+                    <span id="score-display">0</span>
+                </div>
+                <button id="sound-toggle" aria-label="Toggle Sound" class="bg-white p-1.5 rounded-full text-slate-700 hover:bg-slate-100 active:scale-95 transition">
+                    <span id="sound-icon">🔊</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 畫面 1: 歡迎與教練開場畫面 (Start Screen) -->
+        <section id="start-screen" class="p-6 sm:p-8 text-center animate-pop">
+            <!-- 自繪 Popdart 吸盤飛鏢 SVG 圖示 -->
+            <div class="w-28 h-28 mx-auto mb-4 bg-sky-100 rounded-full flex items-center justify-center border-4 border-sky-300 shadow-inner animate-bounce-slow">
+                <svg viewBox="0 0 100 100" class="w-20 h-20">
+                    <!-- 飛鏢尾翼 -->
+                    <path d="M50 10 L35 35 L65 35 Z" fill="#f43f5e"/>
+                    <path d="M50 10 L43 35 L57 35 Z" fill="#fb7185"/>
+                    <!-- 飛鏢主體 -->
+                    <rect x="44" y="32" width="12" height="38" rx="6" fill="#0284c7"/>
+                    <rect x="46" y="34" width="4" height="34" rx="2" fill="#38bdf8"/>
+                    <!-- 矽膠吸盤底座 -->
+                    <path d="M30 78 C30 66, 70 66, 70 78 L76 86 C76 90, 24 90, 24 86 Z" fill="#f59e0b"/>
+                    <ellipse cx="50" cy="86" rx="26" ry="5" fill="#d97706"/>
+                </svg>
+            </div>
+
+            <div class="inline-block bg-rose-500 text-white text-xs sm:text-sm font-bold px-3 py-1 rounded-full mb-2 tracking-wide shadow-sm">
+                COACH'S CHALLENGE • 教練大挑戰
+            </div>
+            
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-800 mb-1">
+                Popdart 小小神射手！
+            </h1>
+            <h2 class="text-lg sm:text-xl font-bold text-indigo-600 mb-4">
+                Popdart Junior Master Quiz
+            </h2>
+
+            <div class="bg-sky-50 border-2 border-sky-200 rounded-2xl p-4 mb-6 text-left">
+                <p class="text-slate-700 font-bold text-sm sm:text-base mb-1">
+                    👋 嗨！我是你的 Popdart 教練！
+                </p>
+                <p class="text-slate-600 text-xs sm:text-sm leading-relaxed mb-2">
+                    想成為吸盤飛鏢高手嗎？只要通過這 <strong>10 道中英雙語關卡</strong>，認識規則、計分與安全秘訣，就能獲得「神射手認證」喔！
+                </p>
+                <p class="text-indigo-600 text-xs font-medium leading-relaxed">
+                    Hi! I'm Coach Pop! Complete 10 fun bilingual questions to learn the rules, scoring, and safety tips of Popdart!
+                </p>
+            </div>
+
+            <button id="start-btn" class="btn-3d w-full py-4 bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-500 hover:to-teal-600 text-white rounded-2xl font-black text-xl sm:text-2xl tracking-wide cursor-pointer">
+                🚀 開始挑戰 Start Game!
+            </button>
+        </section>
+
+        <!-- 畫面 2: 問答進行畫面 (Quiz Screen) -->
+        <section id="quiz-screen" class="hidden p-5 sm:p-7">
+            <!-- 題目區塊 -->
+            <div id="question-box" class="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-4 sm:p-5 mb-5">
+                <div class="flex items-center space-x-2 mb-2">
+                    <span id="q-emoji" class="text-2xl sm:text-3xl">🎯</span>
+                    <span class="text-xs font-bold uppercase tracking-wider text-indigo-500 bg-white px-2.5 py-0.5 rounded-full border border-indigo-100">
+                        Question <span id="q-badge-num">1</span>
+                    </span>
+                </div>
+                <h3 id="question-zh" class="text-lg sm:text-xl font-black text-slate-800 leading-snug mb-1.5">
+                    中文題目載入中...
+                </h3>
+                <p id="question-en" class="text-sm sm:text-base font-semibold text-indigo-700 leading-snug">
+                    English question loading...
+                </p>
+            </div>
+
+            <!-- 選項列表 (四選一，大按鈕適合手機觸控) -->
+            <div id="options-container" class="space-y-3 mb-4">
+                <!-- 由 JS 動態生成選項按鈕 -->
+            </div>
+
+            <!-- 教練解析回饋區 (答題後顯示) -->
+            <div id="feedback-box" class="hidden rounded-2xl p-4 mb-4 border-2 animate-pop">
+                <div class="flex items-start space-x-3">
+                    <div id="feedback-icon" class="text-2xl sm:text-3xl mt-0.5">💡</div>
+                    <div class="flex-1">
+                        <h4 id="feedback-title" class="font-black text-base sm:text-lg mb-1">答對了！Great Job!</h4>
+                        <p id="feedback-zh" class="text-sm font-bold text-slate-700 mb-1"></p>
+                        <p id="feedback-en" class="text-xs font-medium text-slate-600"></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 下一題按鈕 -->
+            <button id="next-btn" class="hidden btn-3d w-full py-3.5 bg-amber-400 hover:bg-amber-500 text-slate-900 rounded-2xl font-black text-lg sm:text-xl cursor-pointer">
+                下一題 Next Question ➡️
+            </button>
+        </section>
+
+        <!-- 畫面 3: 結算與頒獎畫面 (Result Screen) -->
+        <section id="result-screen" class="hidden p-6 sm:p-8 text-center animate-pop">
+            <div id="trophy-icon" class="text-6xl sm:text-7xl mb-3 animate-bounce-slow">🏆</div>
+            
+            <div id="rank-badge" class="inline-block bg-amber-400 text-slate-900 font-black text-xs sm:text-sm px-4 py-1 rounded-full mb-2 shadow-sm">
+                POPDART MASTER • 傳奇神射手
+            </div>
+
+            <h2 class="text-2xl sm:text-3xl font-black text-slate-800 mb-1">挑戰完成！</h2>
+            <p class="text-base sm:text-lg font-bold text-indigo-600 mb-4">Challenge Complete!</p>
+
+            <!-- 分數卡片 -->
+            <div class="bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-3xl p-5 mb-5 shadow-lg">
+                <p class="text-xs sm:text-sm uppercase tracking-widest opacity-90 font-bold mb-1">你的總得分 Your Score</p>
+                <div class="text-5xl sm:text-6xl font-black mb-1">
+                    <span id="final-score">100</span> <span class="text-2xl font-bold">/ 100</span>
+                </div>
+                <p id="correct-count-text" class="text-sm font-semibold text-indigo-100">
+                    答對 10 / 10 題 (10 Correct!)
+                </p>
+            </div>
+
+            <!-- 教練總結評語 -->
+            <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 mb-6">
+                <p id="coach-comment-zh" class="text-slate-800 font-bold text-sm sm:text-base mb-1"></p>
+                <p id="coach-comment-en" class="text-emerald-700 font-medium text-xs sm:text-sm"></p>
+            </div>
+
+            <button id="restart-btn" class="btn-3d w-full py-4 bg-gradient-to-r from-sky-400 to-blue-600 hover:from-sky-500 hover:to-blue-700 text-white rounded-2xl font-black text-lg sm:text-xl cursor-pointer">
+                🔄 再玩一次 Play Again
+            </button>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * Popdart 教練題庫 (共 10 題，中英雙語對照，專為小學生設計)
+         */
+        const quizData = [
+            {
+                emoji: "🎯",
+                zh: "Popdart 是用什麼材質製作，才能「啵」一聲吸在物體上？",
+                en: "What material is Popdart made of so it can stick with a 'POP'?",
+                options: [
+                    { zh: "柔軟的矽膠 (Silicone)", en: "Soft Silicone", correct: true },
+                    { zh: "尖銳的金屬鐵針", en: "Sharp Metal Needles", correct: false },
+                    { zh: "硬邦邦的木頭", en: "Hard Wood", correct: false },
+                    { zh: "易碎的玻璃", en: "Fragile Glass", correct: false }
+                ],
+                explainZh: "沒錯！Popdart 使用安全又柔軟的矽膠吸盤，不會刮傷家具也不會刺傷人喔！",
+                explainEn: "Correct! Popdart uses soft, safe silicone suction cups that won't hurt people or scratch surfaces!"
+            },
+            {
+                emoji: "🏁",
+                zh: "在標準 Popdart 比賽中，最先投出的白色小目標物叫什麼名字？",
+                en: "In a standard game, what is the small white target marker called?",
+                options: [
+                    { zh: "目標靶 (Target Marker)", en: "Target Marker", correct: true },
+                    { zh: "大魔王 (Boss Dart)", en: "Boss Dart", correct: false },
+                    { zh: "裁判哨 (Whistle)", en: "Referee Whistle", correct: false },
+                    { zh: "魔法球 (Magic Ball)", en: "Magic Ball", correct: false }
+                ],
+                explainZh: "太棒了！比賽開始時，要先投出白色「目標靶 (Target Marker)」，大家的飛鏢都要朝它靠近！",
+                explainEn: "Awesome! At the start of each round, players throw the white Target Marker first!"
+            },
+            {
+                emoji: "🪟",
+                zh: "下列哪一種表面最適合讓 Popdart 牢牢吸住？",
+                en: "Which surface is BEST for sticking a Popdart?",
+                options: [
+                    { zh: "光滑的玻璃窗或冰箱門", en: "Smooth glass windows or fridge doors", correct: true },
+                    { zh: "毛茸茸的地毯", en: "Fluffy carpets", correct: false },
+                    { zh: "沙灘上的沙子", en: "Sand at the beach", correct: false },
+                    { zh: "粗糙的水泥牆", en: "Rough concrete walls", correct: false }
+                ],
+                explainZh: "答對了！平滑無孔洞的表面（如玻璃、白板、光滑桌面）吸力最強！",
+                explainEn: "Right! Smooth, non-porous surfaces like glass, whiteboards, and countertops give the strongest stick!"
+            },
+            {
+                emoji: "💯",
+                zh: "在計分規則中，最靠近白色目標靶的 Popdart 可以得幾分？",
+                en: "In scoring rules, how many points does the closest Popdart to the Target Marker get?",
+                options: [
+                    { zh: "3 分 (3 Points)", en: "3 Points", correct: true },
+                    { zh: "100 分 (100 Points)", en: "100 Points", correct: false },
+                    { zh: "0 分 (0 Points)", en: "0 Points", correct: false },
+                    { zh: "50 分 (50 Points)", en: "50 Points", correct: false }
+                ],
+                explainZh: "教練給你拍拍手！最靠近目標靶的那支飛鏢可以獲得 3 分，其他有吸住的飛鏢各得 1 分！",
+                explainEn: "Clap for you! The closest dart earns 3 points, and every other sticking dart earns 1 point!"
+            },
+            {
+                emoji: "💋",
+                zh: "如果飛鏢直接吸在「白色目標靶」的正上面，這招超帥的動作叫什麼？",
+                en: "If your Popdart lands directly ON TOP of the Target Marker, what is it called?",
+                options: [
+                    { zh: "親吻目標 (Kiss / 10分)", en: "A 'Kiss' (10 Points)", correct: true },
+                    { zh: "大失敗 (Big Miss)", en: "Big Miss", correct: false },
+                    { zh: "睡著了 (Sleeping Dart)", en: "Sleeping Dart", correct: false },
+                    { zh: "犯規出局 (Foul Out)", en: "Foul Out", correct: false }
+                ],
+                explainZh: "太神啦！吸在目標靶正上方叫做「Kiss」，直接獲得 10 分，還有機會直接贏得該局！",
+                explainEn: "Amazing! Landing on top of the Target Marker is called a 'Kiss' and awards a huge 10 points!"
+            },
+            {
+                emoji: "⚔️",
+                zh: "Popdart 有一種特殊的「抵銷計分法 (Cancellation Scoring)」，是什麼意思？",
+                en: "What does 'Cancellation Scoring' mean in Popdart?",
+                options: [
+                    { zh: "兩隊的分數互相抵銷，只有高分隊能拿差額分數", en: "Scores cancel out; only the higher team gets the difference", correct: true },
+                    { zh: "把對手的飛鏢藏起來", en: "Hide the opponent's darts", correct: false },
+                    { zh: "雙方分數全部變成零", en: "Everyone's score becomes zero", correct: false },
+                    { zh: "猜拳決定誰贏", en: "Play rock-paper-scissors to win", correct: false }
+                ],
+                explainZh: "聰明！例如紅隊得 5 分、藍隊得 3 分，互相抵銷後，紅隊這回合淨賺 2 分！",
+                explainEn: "Smart! For example, if Red gets 5 pts and Blue gets 3 pts, they cancel out and Red scores 2 pts!"
+            },
+            {
+                emoji: "🏆",
+                zh: "標準的 Popdart 比賽通常要先累積滿幾分才算獲勝？",
+                en: "How many points do you usually need to win a standard Popdart game?",
+                options: [
+                    { zh: "21 分 (21 Points)", en: "21 Points", correct: true },
+                    { zh: "3 分 (3 Points)", en: "3 Points", correct: false },
+                    { zh: "500 分 (500 Points)", en: "500 Points", correct: false },
+                    { zh: "1 分 (1 Point)", en: "1 Point", correct: false }
+                ],
+                explainZh: "賓果！先達到 21 分的隊伍就是最終大贏家！",
+                explainEn: "Bingo! The first team or player to reach 21 points wins the game!"
+            },
+            {
+                emoji: "🧼",
+                zh: "如果 Popdart 沾到灰塵變得吸不住了，教練建議怎麼做？",
+                en: "If your Popdart gets dusty and stops sticking, what does the Coach suggest?",
+                options: [
+                    { zh: "用清水洗一洗擦乾，吸力馬上恢復！", en: "Wash it with water and dry it to restore stickiness!", correct: true },
+                    { zh: "直接丟進垃圾桶", en: "Throw it in the trash", correct: false },
+                    { zh: "塗上膠水", en: "Put glue on it", correct: false },
+                    { zh: "用剪刀剪掉吸盤", en: "Cut off the suction cup", correct: false }
+                ],
+                explainZh: "小秘訣記起來！矽膠只要用清水沖洗灰塵，馬上就會像新的一樣超有吸力！",
+                explainEn: "Remember this pro tip! Rinsing dust off silicone with water makes it stick like brand new!"
+            },
+            {
+                emoji: "🛡️",
+                zh: "玩 Popdart 時，哪一個是最重要的「安全守則」？",
+                en: "What is the MOST important safety rule when playing Popdart?",
+                options: [
+                    { zh: "絕對不可以朝人、臉部或寵物投擲", en: "NEVER throw at people, faces, or pets", correct: true },
+                    { zh: "閉著眼睛用力亂丟", en: "Close your eyes and throw wildly", correct: false },
+                    { zh: "站在桌子上跳著丟", en: "Stand and jump on a table while throwing", correct: false },
+                    { zh: "對著易碎的花瓶丟", en: "Aim at fragile flower vases", correct: false }
+                ],
+                explainZh: "安全第一！運動家精神最重要的就是保護自己、同學和小動物的安全！",
+                explainEn: "Safety first! Good sportsmanship means keeping yourself, friends, and pets safe!"
+            },
+            {
+                emoji: "💪",
+                zh: "想要把 Popdart 投得又準又穩，教練推薦哪一種投擲姿勢？",
+                en: "Which throwing style does the Coach recommend for better accuracy?",
+                options: [
+                    { zh: "像投飛鏢一樣，手腕穩定、眼睛瞄準目標", en: "Steady wrist like throwing a dart, eyes on target", correct: true },
+                    { zh: "背對目標往後亂丟", en: "Turn around and throw backwards blindly", correct: false },
+                    { zh: "用腳把飛鏢踢出去", en: "Kick the Popdart with your foot", correct: false },
+                    { zh: "一次抓十支一起灑出去", en: "Throw ten darts all at once", correct: false }
+                ],
+                explainZh: "太專業了！眼睛盯緊目標、手腕輕巧順勢推出，讓吸盤正面平貼目標，就能發出超響亮的「POP」聲！",
+                explainEn: "Pro move! Keep your eyes on the target and flick your wrist smoothly so the suction cup lands flat!"
+            }
+        ];
+
+        // 遊戲狀態變數
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let correctAnswersCount = 0;
+        let soundEnabled = true;
+        let isAnswered = false;
+
+        // DOM 元素參照
+        const startScreen = document.getElementById('start-screen');
+        const quizScreen = document.getElementById('quiz-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const gameHeader = document.getElementById('game-header');
+
+        const qCurrentEl = document.getElementById('q-current');
+        const qCurrentEnEl = document.getElementById('q-current-en');
+        const qBadgeNumEl = document.getElementById('q-badge-num');
+        const progressBarEl = document.getElementById('progress-bar');
+        const scoreDisplayEl = document.getElementById('score-display');
+
+        const qEmojiEl = document.getElementById('q-emoji');
+        const questionZhEl = document.getElementById('question-zh');
+        const questionEnEl = document.getElementById('question-en');
+        const optionsContainer = document.getElementById('options-container');
+
+        const feedbackBox = document.getElementById('feedback-box');
+        const feedbackIcon = document.getElementById('feedback-icon');
+        const feedbackTitle = document.getElementById('feedback-title');
+        const feedbackZh = document.getElementById('feedback-zh');
+        const feedbackEn = document.getElementById('feedback-en');
+        const nextBtn = document.getElementById('next-btn');
+
+        /**
+         * Tone.js 音效合成器 (無需外部檔案，安全防錯)
+         */
+        let synth = null;
+        function initAudio() {
+            try {
+                if (!synth && typeof Tone !== 'undefined') {
+                    synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    synth.volume.value = -6;
+                }
+                if (Tone.context && Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+            } catch (e) {
+                console.warn("Audio init skipped:", e);
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!synth) return;
+                const now = Tone.now();
+                if (type === 'pop') {
+                    // 模擬 Popdart 吸住的清脆音效
+                    synth.triggerAttackRelease("C5", "16n", now);
+                    synth.triggerAttackRelease("G5", "16n", now + 0.06);
+                } else if (type === 'correct') {
+                    // 答對歡快和弦
+                    synth.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
+                    synth.triggerAttackRelease(["C6"], "4n", now + 0.15);
+                } else if (type === 'wrong') {
+                    // 答錯溫和提示音
+                    synth.triggerAttackRelease(["E4", "Eb4"], "8n", now);
+                } else if (type === 'win') {
+                    // 過關勝利號角
+                    synth.triggerAttackRelease("C5", "8n", now);
+                    synth.triggerAttackRelease("E5", "8n", now + 0.12);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.24);
+                    synth.triggerAttackRelease(["C6", "E6"], "2n", now + 0.36);
+                }
+            } catch (err) {
+                // 忽略瀏覽器自動播放限制錯誤
+            }
+        }
+
+        // 切換音效開關
+        document.getElementById('sound-toggle').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            if (soundEnabled) playSound('pop');
+        });
+
+        /**
+         * 洗牌演算法 (讓每次玩的選項順序隨機排列，增加重玩樂趣)
+         */
+        function shuffleArray(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        /**
+         * 開始遊戲
+         */
+        function startGame() {
+            playSound('pop');
+            currentQuestionIndex = 0;
+            score = 0;
+            correctAnswersCount = 0;
+            updateScoreUI();
+
+            startScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            gameHeader.classList.remove('hidden');
+            quizScreen.classList.remove('hidden');
+
+            renderQuestion();
+        }
+
+        /**
+         * 渲染當前題目與選項
+         */
+        function renderQuestion() {
+            isAnswered = false;
+            const q = quizData[currentQuestionIndex];
+            const qNum = currentQuestionIndex + 1;
+
+            // 更新頂部進度
+            qCurrentEl.textContent = qNum;
+            qCurrentEnEl.textContent = qNum;
+            qBadgeNumEl.textContent = qNum;
+            progressBarEl.style.width = `${(qNum / quizData.length) * 100}%`;
+
+            // 更新題目文字與動畫
+            const qBox = document.getElementById('question-box');
+            qBox.classList.remove('animate-pop');
+            void qBox.offsetWidth; // 觸發重繪
+            qBox.classList.add('animate-pop');
+
+            qEmojiEl.textContent = q.emoji;
+            questionZhEl.textContent = q.zh;
+            questionEnEl.textContent = q.en;
+
+            // 隱藏回饋與下一題按鈕
+            feedbackBox.classList.add('hidden');
+            nextBtn.classList.add('hidden');
+
+            // 渲染隨機排列的選項
+            optionsContainer.innerHTML = '';
+            const shuffledOptions = shuffleArray(q.options);
+            const optionLabels = ['A', 'B', 'C', 'D'];
+
+            shuffledOptions.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'option-card w-full text-left bg-white hover:bg-sky-50 border-2 border-slate-200 rounded-2xl p-3.5 sm:p-4 flex items-center space-x-3 cursor-pointer';
+                btn.dataset.correct = opt.correct;
+
+                btn.innerHTML = `
+                    <span class="flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-100 text-indigo-700 font-black flex items-center justify-center text-base sm:text-lg">
+                        ${optionLabels[idx]}
+                    </span>
+                    <div class="flex-1">
+                        <div class="font-bold text-slate-800 text-sm sm:text-base leading-tight">${opt.zh}</div>
+                        <div class="font-medium text-slate-500 text-xs sm:text-sm mt-0.5">${opt.en}</div>
+                    </div>
+                `;
+
+                btn.addEventListener('click', () => handleOptionSelect(btn, opt.correct));
+                optionsContainer.appendChild(btn);
+            });
+        }
+
+        /**
+         * 處理小學生點擊選項的邏輯
+         */
+        function handleOptionSelect(selectedBtn, isCorrect) {
+            if (isAnswered) return;
+            isAnswered = true;
+
+            const q = quizData[currentQuestionIndex];
+            const allButtons = optionsContainer.querySelectorAll('button');
+
+            // 鎖定所有選項並標示正確答案
+            allButtons.forEach(btn => {
+                btn.disabled = true;
+                btn.classList.remove('hover:bg-sky-50');
+                if (btn.dataset.correct === 'true') {
+                    btn.classList.add('option-correct');
+                    btn.querySelector('span').className = 'flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-emerald-600 font-black flex items-center justify-center text-lg';
+                    btn.querySelector('span').textContent = '✓';
+                    btn.querySelectorAll('div > div').forEach(el => el.classList.add('text-white'));
+                }
+            });
+
+            if (isCorrect) {
+                playSound('correct');
+                score += 10;
+                correctAnswersCount++;
+                updateScoreUI();
+
+                feedbackBox.className = 'rounded-2xl p-4 mb-4 border-2 bg-emerald-50 border-emerald-300 animate-pop';
+                feedbackIcon.textContent = '🎉';
+                feedbackTitle.textContent = '太棒了！答對 +10 分！ Awesome!';
+                feedbackTitle.className = 'font-black text-base sm:text-lg mb-1 text-emerald-700';
+            } else {
+                playSound('wrong');
+                selectedBtn.classList.add('option-wrong', 'animate-shake');
+                selectedBtn.querySelector('span').className = 'flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white text-rose-600 font-black flex items-center justify-center text-lg';
+                selectedBtn.querySelector('span').textContent = '✕';
+                selectedBtn.querySelectorAll('div > div').forEach(el => el.classList.add('text-white'));
+
+                feedbackBox.className = 'rounded-2xl p-4 mb-4 border-2 bg-rose-50 border-rose-300 animate-pop';
+                feedbackIcon.textContent = '💪';
+                feedbackTitle.textContent = '差一點點！看看教練怎麼說： Nice Try!';
+                feedbackTitle.className = 'font-black text-base sm:text-lg mb-1 text-rose-700';
+            }
+
+            // 顯示教練知識小百科
+            feedbackZh.textContent = q.explainZh;
+            feedbackEn.textContent = q.explainEn;
+            feedbackBox.classList.remove('hidden');
+
+            // 顯示下一題或看成績按鈕
+            if (currentQuestionIndex < quizData.length - 1) {
+                nextBtn.textContent = '下一題 Next Question ➡️';
+            } else {
+                nextBtn.textContent = '🏆 查看教練評分 See Results!';
+            }
+            nextBtn.classList.remove('hidden');
+        }
+
+        /**
+         * 更新分數顯示
+         */
+        function updateScoreUI() {
+            scoreDisplayEl.textContent = score;
+        }
+
+        /**
+         * 前往下一題或結算畫面
+         */
+        function handleNext() {
+            playSound('pop');
+            currentQuestionIndex++;
+            if (currentQuestionIndex < quizData.length) {
+                renderQuestion();
+            } else {
+                showResults();
+            }
+        }
+
+        /**
+         * 顯示最終結算與教練評語
+         */
+        function showResults() {
+            playSound('win');
+            quizScreen.classList.add('hidden');
+            gameHeader.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('correct-count-text').textContent = `答對 ${correctAnswersCount} / ${quizData.length} 題 (${correctAnswersCount} Correct!)`;
+
+            const trophyIcon = document.getElementById('trophy-icon');
+            const rankBadge = document.getElementById('rank-badge');
+            const commentZh = document.getElementById('coach-comment-zh');
+            const commentEn = document.getElementById('coach-comment-en');
+
+            if (score >= 90) {
+                trophyIcon.textContent = '🏆';
+                rankBadge.textContent = 'GOLD POPDART MASTER • 金牌神射手';
+                rankBadge.className = 'inline-block bg-amber-400 text-slate-900 font-black text-xs sm:text-sm px-4 py-1 rounded-full mb-2 shadow-sm';
+                commentZh.textContent = '哇！滿分級的表現！你已經完全掌握 Popdart 的規則與秘訣，快去場上大顯身手吧！';
+                commentEn.textContent = 'Wow! Legendary performance! You have mastered all Popdart rules and tips. Time to hit the court!';
+            } else if (score >= 60) {
+                trophyIcon.textContent = '🥈';
+                rankBadge.textContent = 'SILVER SHOOTER • 銀牌小高手';
+                rankBadge.className = 'inline-block bg-sky-400 text-white font-black text-xs sm:text-sm px-4 py-1 rounded-full mb-2 shadow-sm';
+                commentZh.textContent = '表現非常棒！你已經是個合格的 Popdart 玩家囉，再挑戰一次就能拿到滿分金牌！';
+                commentEn.textContent = 'Great job! You are a certified Popdart player now. Try again to aim for the Gold Medal!';
+            } else {
+                trophyIcon.textContent = '🎯';
+                rankBadge.textContent = 'ROOKIE EXPLORER • 潛力新星';
+                rankBadge.className = 'inline-block bg-emerald-400 text-slate-900 font-black text-xs sm:text-sm px-4 py-1 rounded-full mb-2 shadow-sm';
+                commentZh.textContent = '很棒的開始！透過剛剛的練習，你已經認識 Popdart 了，再玩一次肯定會更厲害！';
+                commentEn.textContent = 'Great start! Now that you know the basics of Popdart, play again and beat your high score!';
+            }
+        }
+
+        // 綁定按鈕事件
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        nextBtn.addEventListener('click', handleNext);
+        document.getElementById('restart-btn').addEventListener('click', startGame);
+    </script>
+</body>
+</html>
